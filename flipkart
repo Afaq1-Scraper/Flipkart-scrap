@@ -1,0 +1,453 @@
+# driver.quit()
+from selenium import webdriver
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import Select
+
+import time
+import random
+import csv
+import re
+
+# =========================DRIVER===============================
+
+options = webdriver.ChromeOptions()
+options.add_argument("--start-maximized")
+options.add_experimental_option("excludeSwitches", ["enable-automation"])
+options.add_experimental_option("useAutomationExtension", False)
+driver = webdriver.Chrome(options=options)
+driver.execute_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+wait = WebDriverWait(driver, 30)
+actions = ActionChains(driver)
+driver.get("https://www.flipkart.com")
+
+# ==========================UTIL================================
+
+def pause(a=1, b=2.5):
+    time.sleep(random.uniform(a, b))
+
+# ========================CLOSE POPUP============================
+
+def close_popup():
+    try:
+        time.sleep(3)
+        buttons = driver.find_elements(By.TAG_NAME, "button")
+        for btn in buttons:
+            try:
+                txt = btn.text.strip()
+                if txt == "✕":
+                    driver.execute_script("arguments[0].click();", btn)
+                    print("Popup closed")
+                    pause(1, 2)
+                    return
+            except:
+                continue
+    except:
+        pass
+
+close_popup()
+
+# ========================WAIT RESULTS===========================
+
+def wait_results():
+    wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "div[data-id]")))
+    pause(2, 4)
+
+# ===========================SEARCH==============================
+
+search_keyword = input("Enter product to search: ")
+search = wait.until(EC.element_to_be_clickable((By.NAME, "q")))
+for char in search_keyword:
+    search.send_keys(char)
+    time.sleep(random.uniform(0.08, 0.2))
+pause(1, 2)
+search.send_keys(Keys.ENTER)
+wait_results()
+print("\nSearch completed")
+
+# ==================GET FILTER SECTIONS DYNAMICLY================
+
+def get_all_filter_sections():
+    filter_data = {}
+    try:
+        sections = driver.find_elements(By.XPATH, "//section")
+        for sec in sections:
+            try:
+                title = ""
+                all_elements = sec.find_elements(By.XPATH, ".//*")
+                for el in all_elements:
+                    try:
+                        txt = el.text.strip()
+                        if txt and len(txt) < 50 and txt.isupper():
+                            title = txt
+                            break
+                    except:
+                        continue
+                if not title:
+                    continue
+                options = []
+                elements = sec.find_elements(By.XPATH, ".//*")
+                for el in elements:
+                    try:
+                        txt = el.text.strip()
+                        if txt and len(txt) < 80 and txt not in options and "more" not in txt.lower() and "less" not in txt.lower():
+                            options.append(txt)
+                    except:
+                        continue
+                if options:
+                    filter_data[title] = options
+            except:
+                continue
+    except:
+        pass
+    return filter_data
+
+# ========================APPLY FILTER===========================
+
+def apply_filter(keyword):
+    print(f"\nApplying filter: {keyword}")
+    all_elements = driver.find_elements(By.XPATH, "//*")
+    for el in all_elements:
+        try:
+            text = el.text.strip().lower()
+            if text == keyword.lower():
+                old_url = driver.current_url
+                driver.execute_script("arguments[0].scrollIntoView({block:'center'});", el)
+                pause(1, 2)
+                actions.move_to_element(el).perform()
+                pause(0.5, 1)
+                try:
+                    el.click()
+                except:
+                    driver.execute_script("arguments[0].click();", el)
+                try:
+                    wait.until(lambda d: d.current_url != old_url)
+                except:
+                    pass
+                wait_results()
+                print(f"Applied: {keyword}")
+                return True
+        except:
+            continue
+    print("Filter not found")
+    return False
+
+# ========================PRICE FILTER===========================
+
+def apply_price_filter():
+    try:
+        min_price = input("\nEnter Min Price exactly as shown: ")
+        max_price = input("Enter Max Price exactly as shown: ")
+        min_dropdown = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#container > div > div.LwDgZ8.eq0K9s.tBcEQe > div > div.QSCKDh.dLgFEE.col-2-12 > div.QSCKDh.dLgFEE.col-12-12 > div > div > section.XC54e7.vRd1kF > div.MoAPVV > div.FrhiFV > select")))
+        Select(min_dropdown).select_by_visible_text(min_price)
+        pause(2, 3)
+        max_dropdown = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#container > div > div.LwDgZ8.eq0K9s.tBcEQe > div > div.QSCKDh.dLgFEE.col-2-12 > div.QSCKDh.dLgFEE.col-12-12 > div > div > section.XC54e7.vRd1kF > div.MoAPVV > div.WoGl7t > select")))
+        Select(max_dropdown).select_by_visible_text(max_price)
+        pause(3, 5)
+        wait_results()
+        print(f"\nPrice filter applied: {min_price} - {max_price}")
+        return True
+    except Exception as e:
+        print("Price filter error:", e)
+        return False
+
+# ========================FILTER MENU============================
+
+while True:
+    filters = get_all_filter_sections()
+    print("\n========== FILTER SECTIONS ==========\n")
+    print("0. Start Scraping Now")
+    titles = list(filters.keys())
+    for i, title in enumerate(titles, start=1):
+        print(f"{i}. {title}")
+    try:
+        section_choice = int(input("\nSelect filter section: "))
+    except:
+        print("Invalid input")
+        continue
+    if section_choice == 0:
+        break
+    if section_choice < 1 or section_choice > len(titles):
+        print("Invalid choice")
+        continue
+    selected_section = titles[section_choice - 1]
+    options = filters[selected_section]
+    print(f"\n========== {selected_section} ==========\n")
+    for i, option in enumerate(options, start=1):
+        print(f"{i}. {option}")
+    try:
+        option_choice = int(input("\nSelect option: "))
+        selected_option = options[option_choice - 1]
+        if "PRICE" in selected_section.upper():
+            apply_price_filter()
+        else:
+            apply_filter(selected_option)
+    except:
+        print("Invalid option")
+
+# ============================CSV===============================
+
+file = open("flipkart_products.csv", "w", newline="", encoding="utf-8")
+writer = csv.writer(file)
+writer.writerow([
+    "Name",
+    "Current Price",
+    "Original Price",
+    "Discount",
+    "Rating",
+    "Rating Count",
+    "Image Link",
+    "Product Link",
+    "Specs"
+])
+
+# ========================SCROLL PAGE===========================
+
+def auto_scroll():
+    last_height = driver.execute_script("return document.body.scrollHeight")
+    while True:
+        driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
+        pause(2, 4)
+        new_height = driver.execute_script("return document.body.scrollHeight")
+        if new_height == last_height:
+            break
+        last_height = new_height
+
+# ===================SCRAPE PRODUCTS DYNAMICALLY=================
+
+def scrape_products():
+    auto_scroll()
+    products = driver.find_elements(By.CSS_SELECTOR, "div[data-id]")
+    print(f"\nProducts found: {len(products)}\n")
+    scraped = set()
+    for p in products:
+        try:
+            pause(0.2, 0.6)
+            full_text = p.text.strip()
+            if not full_text:
+                continue
+            lines = [line.strip() for line in full_text.split("\n") if line.strip()]
+            
+            # ========== NAME ==========
+            name = "N/A"
+
+            try:
+                a_tag = p.find_element(By.CSS_SELECTOR, "a.pIpigb")
+
+                full_title = a_tag.get_attribute("title")
+
+                if full_title and full_title.strip():
+                    name = full_title.strip()
+                else:
+                    name = a_tag.text.strip()
+
+            except:
+                try:
+                    a_tag = p.find_element(By.CSS_SELECTOR, "a[title]")
+
+                    full_title = a_tag.get_attribute("title")
+
+                    if full_title and full_title.strip():
+                        name = full_title.strip()
+                    else:
+                        name = a_tag.text.strip()
+
+                except:
+                    longest = ""
+                    for line in lines:
+                        if (
+                            len(line) > len(longest)
+                            and "₹" not in line
+                            and "%" not in line
+                            and "off" not in line.lower()
+                        ):
+                            longest = line
+
+                    if longest:
+                        name = longest
+            
+            # ========== PRICES (FIXED - NO CONCATENATION) ==========
+            current_price = "N/A"
+            original_price = "N/A"
+            discount = "N/A"
+
+            try:
+                cp_elem = p.find_elements(By.CSS_SELECTOR, "div.hZ3P6w")
+                if cp_elem:
+                    current_price = "₹" + cp_elem[0].text.strip()
+                
+                op_elem = p.find_elements(By.CSS_SELECTOR, "div.kRYCnD")
+                if op_elem:
+                    orig_text = op_elem[0].text.strip()
+                    price_match = re.search(r'(\d+)', orig_text)
+                    if price_match:
+                        original_price = "₹" + price_match.group(1)
+                
+                disc_elem = p.find_elements(By.CSS_SELECTOR, "div.HQe8jr span")
+                if disc_elem:
+                    discount = disc_elem[0].text.strip()
+                    
+            except:
+                try:
+                    text = p.text.replace("\n", " ")
+                    
+                    cp_match = re.search(r'₹(\d+)', text)
+                    if cp_match:
+                        current_price = "₹" + cp_match.group(1)
+                    
+                    op_match = re.search(r'₹(\d{2,4})\s', text)
+                    if op_match:
+                        orig_val = op_match.group(1)
+                        if len(orig_val) <= 4:
+                            original_price = "₹" + orig_val
+                    
+                    disc_match = re.search(r'(\d+)%', text)
+                    if disc_match:
+                        discount = disc_match.group(1) + "%"
+                except:
+                    pass
+            
+            # ========== RATING AND RATING COUNT ==========
+            rating = "N/A"
+            rating_count = "N/A"
+
+            try:
+                text = p.text.replace("\n", " ")
+
+                rating_match = re.search(r'([0-5]\.\d)', text)
+                count_match = re.search(r'\(([\d,]+)\)', text)
+
+                if rating_match:
+                    rating = rating_match.group(1)
+
+                if count_match:
+                    rating_count = count_match.group(1)
+            except:
+                pass
+            
+            # ========== IMAGE + PRODUCT LINK ==========
+            image_link = "N/A"
+            product_link = "N/A"
+
+            try:
+                a_tag = p.find_element(By.XPATH, ".//a[contains(@href,'/p/')]")
+                href = a_tag.get_attribute("href")
+
+                if href:
+                    product_link = href if href.startswith("http") else "https://www.flipkart.com" + href
+
+                img = p.find_element(By.TAG_NAME, "img")
+                src = img.get_attribute("src")
+
+                if src and "data:image" not in src:
+                    image_link = src
+                else:
+                    data_src = img.get_attribute("data-src")
+                    if data_src and "data:image" not in data_src:
+                        image_link = data_src
+            except:
+                pass
+            
+            # ========== SPECS ==========
+            specs = []
+            exclude_list = [name, current_price, original_price, discount, rating, rating_count]
+            
+            for line in lines:
+                if (
+                    line in exclude_list or
+                    "₹" in line or
+                    "%" in line or
+                    re.match(r'^\d+(?:\.\d+)?$', line) or
+                    re.search(r'\d+(?:,\d+)?\s*(ratings?|reviews?)', line, re.IGNORECASE)
+                ):
+                    continue
+                specs.append(line)
+            
+            clean_specs = []
+            for s in specs:
+                if not re.search(r"\d+\.\d+\(\d", s):
+                    if "₹" not in s and "%" not in s:
+                        clean_specs.append(s)
+            
+            specs_text = " | ".join(clean_specs[:5]) if clean_specs else "N/A"
+            
+            if name in scraped:
+                continue
+            scraped.add(name)
+            
+            print("\n" + "=" * 80)
+            print("Name:", name)
+            print("Current Price:", current_price)
+            print("Original Price:", original_price)
+            print("Discount:", discount)
+            print("Rating:", rating)
+            print("Rating Count:", rating_count)
+            print("Image Link:", image_link)
+            print("Product Link:", product_link)
+            print("Specs:", specs_text)
+            print("=" * 80)
+            
+            writer.writerow([
+                name,
+                current_price,
+                original_price,
+                discount,
+                rating,
+                rating_count,
+                image_link,
+                product_link,
+                specs_text
+            ])
+            
+        except Exception as e:
+            print("Error:", e)
+            continue
+
+# ========================NEXT PAGE=============================
+
+def go_next_page():
+    try:
+        next_buttons = driver.find_elements(By.XPATH, "//*[contains(text(),'Next')]")
+        for btn in next_buttons:
+            try:
+                if btn.is_displayed():
+                    old_url = driver.current_url
+                    driver.execute_script("arguments[0].scrollIntoView({block:'center'});", btn)
+                    pause(1, 2)
+                    try:
+                        btn.click()
+                    except:
+                        driver.execute_script("arguments[0].click();", btn)
+                    try:
+                        wait.until(lambda d: d.current_url != old_url)
+                    except:
+                        pass
+                    wait_results()
+                    return True
+            except:
+                continue
+        return False
+    except:
+        return False
+
+# =======================SCRAPE ALL PAGES========================
+
+page = 1
+while True:
+    print(f"\n========== PAGE {page} ==========\n")
+    scrape_products()
+    pause(1, 2)
+    if not go_next_page():
+        print("\nNo more pages.")
+        break
+    page += 1
+
+# ===========================CLOSE===============================
+
+file.close()
+print("\nDATA SAVED TO flipkart_products.csv")
+input("\nPress ENTER to close browser...")
+driver.quit()
